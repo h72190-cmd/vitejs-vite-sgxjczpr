@@ -1,0 +1,176 @@
+
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { Game } from './core/Game';
+import { GAME_WIDTH, GAME_HEIGHT } from './constants';
+
+const App: React.FC = () => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const gameRef = useRef<Game | null>(null);
+    const [isPaused, setIsPaused] = useState(false);
+    const [isGameOver, setIsGameOver] = useState(false);
+    const [isGameWon, setIsGameWon] = useState(false);
+    const [touchControls, setTouchControls] = useState({ left: false, right: false, up: false, action: false });
+
+    const handleGameOver = useCallback(() => {
+        setIsGameOver(true);
+    }, []);
+    
+    const handleGameWon = useCallback(() => {
+        setIsGameWon(true);
+    }, []);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const game = new Game(ctx, handleGameOver, handleGameWon);
+        gameRef.current = game;
+
+        let lastTime = 0;
+        let animationFrameId: number;
+
+        const gameLoop = (timestamp: number) => {
+            if (lastTime === 0) {
+                lastTime = timestamp;
+            }
+            const deltaTime = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+
+            // Cap delta time to prevent physics glitches from large time gaps (e.g. tab switching)
+            const cappedDeltaTime = Math.min(deltaTime, 1 / 30); // Max frame time of ~33ms
+
+            if (gameRef.current && !gameRef.current.isPaused) {
+                gameRef.current.update(cappedDeltaTime);
+                gameRef.current.draw();
+            }
+            
+            animationFrameId = requestAnimationFrame(gameLoop);
+        };
+
+        animationFrameId = requestAnimationFrame(gameLoop);
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+            game.destroy();
+        };
+    }, [handleGameOver, handleGameWon]);
+    
+    const togglePause = () => {
+        if (isGameOver || isGameWon) return;
+        const game = gameRef.current;
+        if (game) {
+            game.togglePause();
+            setIsPaused(game.isPaused);
+        }
+    };
+
+    const restartGame = () => {
+        const game = gameRef.current;
+        if (game) {
+            game.restart();
+            setIsGameOver(false);
+            setIsGameWon(false);
+            setIsPaused(false);
+        }
+    };
+
+    const handleTouchStart = (control: keyof typeof touchControls) => {
+        if (isGameOver || isGameWon || isPaused) return;
+        setTouchControls(prev => ({ ...prev, [control]: true }));
+        gameRef.current?.inputHandler.setKey(getKeyCode(control), true);
+    };
+
+    const handleTouchEnd = (control: keyof typeof touchControls) => {
+        setTouchControls(prev => ({ ...prev, [control]: false }));
+        gameRef.current?.inputHandler.setKey(getKeyCode(control), false);
+    };
+
+    const getKeyCode = (control: keyof typeof touchControls): string => {
+        switch (control) {
+            case 'left': return 'ArrowLeft';
+            case 'right': return 'ArrowRight';
+            case 'up': return 'ArrowUp';
+            case 'action': return 'Shift';
+        }
+    };
+
+    return (
+        <div className="relative w-full h-full flex flex-col justify-center items-center bg-black" style={{ touchAction: 'none' }}>
+            <div className="relative" style={{ width: GAME_WIDTH * 3, height: GAME_HEIGHT * 3 }}>
+                <canvas
+                    ref={canvasRef}
+                    width={GAME_WIDTH}
+                    height={GAME_HEIGHT}
+                    className="absolute top-0 left-0 w-full h-full"
+                />
+
+                {(isPaused || isGameOver || isGameWon) && (
+                    <div className="absolute inset-0 bg-black bg-opacity-70 flex flex-col justify-center items-center text-white font-mono z-20">
+                        {isGameOver ? (
+                            <>
+                                <h2 className="text-4xl mb-4 text-red-500">GAME OVER</h2>
+                                <button onClick={restartGame} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 border border-white">Restart</button>
+                            </>
+                        ) : isGameWon ? (
+                            <>
+                                <h2 className="text-4xl mb-4 text-green-500">YOU WIN!</h2>
+                                <button onClick={restartGame} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 border border-white">Play Again</button>
+                            </>
+                        ) : (
+                             <>
+                                <h2 className="text-4xl mb-4">PAUSED</h2>
+                                <button onClick={togglePause} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 border border-white">Resume</button>
+                             </>
+                        )}
+                    </div>
+                )}
+                
+                <button onClick={togglePause} className="absolute top-2 right-2 text-white z-10 bg-black bg-opacity-50 rounded-full p-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16m-7 6h7" />
+                    </svg>
+                </button>
+            </div>
+            {/* Touch Controls for Mobile */}
+            <div className="absolute bottom-5 left-5 right-5 flex justify-between items-end md:hidden z-30">
+                <div className="flex gap-4">
+                    <button
+                        onTouchStart={() => handleTouchStart('left')}
+                        onTouchEnd={() => handleTouchEnd('left')}
+                        className={`w-16 h-16 rounded-full bg-gray-500 bg-opacity-50 text-white text-3xl flex items-center justify-center ${touchControls.left ? 'bg-opacity-75' : ''}`}
+                    >
+                        &#x25C0;
+                    </button>
+                    <button
+                        onTouchStart={() => handleTouchStart('right')}
+                        onTouchEnd={() => handleTouchEnd('right')}
+                        className={`w-16 h-16 rounded-full bg-gray-500 bg-opacity-50 text-white text-3xl flex items-center justify-center ${touchControls.right ? 'bg-opacity-75' : ''}`}
+                    >
+                        &#x25B6;
+                    </button>
+                </div>
+                <div className="flex gap-4">
+                    <button
+                        onTouchStart={() => handleTouchStart('action')}
+                        onTouchEnd={() => handleTouchEnd('action')}
+                        className={`w-16 h-16 rounded-full bg-red-700 bg-opacity-50 text-white text-sm flex items-center justify-center ${touchControls.action ? 'bg-opacity-75' : ''}`}
+                    >
+                        ATK
+                    </button>
+                    <button
+                        onTouchStart={() => handleTouchStart('up')}
+                        onTouchEnd={() => handleTouchEnd('up')}
+                        className={`w-16 h-16 rounded-full bg-blue-500 bg-opacity-50 text-white text-sm flex items-center justify-center ${touchControls.up ? 'bg-opacity-75' : ''}`}
+                    >
+                        JUMP
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default App;
